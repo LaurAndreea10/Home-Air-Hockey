@@ -1,18 +1,18 @@
-# BudgetFlow Pro X
+# Home Air Hockey
 
-A modern finance-focused front-end project built as part of a personal portfolio, designed to present budgeting information in a clear, structured, and user-friendly way.
+A browser-based arcade game built as part of a personal front-end portfolio, focused on fast interaction, casual gameplay, and an energetic visual style.
 
 ## Live Demo
 
-https://laurandreea10.github.io/BudgetFlow-Pro-X/
+https://laurandreea10.github.io/Home-Air-Hockey/
 
 ## Features
 
-* Budget and finance oriented interface
-* Organized content layout
-* Interactive front-end structure
-* Responsive design
-* Modern visual presentation
+* Air hockey-inspired gameplay
+* Fast arcade interaction
+* Browser-based game experience
+* Responsive front-end layout
+* Simple and dynamic visual presentation
 * GitHub Pages deployment
 
 ## Technologies
@@ -24,7 +24,7 @@ https://laurandreea10.github.io/BudgetFlow-Pro-X/
 
 ## Purpose
 
-This project was created as a personal front-end experiment exploring how financial content and budgeting tools can be presented in a more accessible, modern, and visually clear digital format.
+This project was created as a personal front-end experiment exploring fast-paced arcade mechanics, player interaction, and casual browser-based gameplay.
 
 ## Author
 
