@@ -1,31 +1,19 @@
 # Home Air Hockey
 
-A browser-based arcade game built as part of a personal front-end portfolio, focused on fast interaction, casual gameplay, and an energetic visual style.
+Joc de air hockey în browser, RO/EN, fără dependențe JavaScript și fără build.
+Browser air hockey, RO/EN, no JavaScript dependencies, no build step.
 
-## Live Demo
+**Live:** https://laurandreea10.github.io/Home-Air-Hockey/
 
-https://laurandreea10.github.io/Home-Air-Hockey/
+- **Moduri / Modes:** Versus AI (alegi adversarul), Carieră cu boss la fiecare a treia rundă, Ligă cu clasament, În doi pe același ecran
+- **Arene / Arenas:** Neon, Gheață, Lavă, fiecare cu altă alunecare și alt ricoșeu
+- **Mese / Tables:** Clasică, Portaluri, Haos (portalurile se mută)
+- **Accesibilitate / Accessibility:** tastatură, control asistat, viteză 60–100%, contrast ridicat, mișcare redusă
 
-## Features
-
-* Air hockey-inspired gameplay
-* Fast arcade interaction
-* Browser-based game experience
-* Responsive front-end layout
-* Simple and dynamic visual presentation
-* GitHub Pages deployment
-
-## Technologies
-
-* HTML
-* CSS
-* JavaScript
-* GitHub Pages
-
-## Purpose
-
-This project was created as a personal front-end experiment exploring fast-paced arcade mechanics, player interaction, and casual browser-based gameplay.
-
-## Author
+| Fișier | Rol |
+| --- | --- |
+| `index.html`, `style.css`, `script.js` | jocul (și cele 3 fișiere din CodePen) |
+| `index.pen.html` | tot jocul într-un singur fișier |
+| `versions/v1.html` | versiunea anterioară |
 
 **Laura Andreea**

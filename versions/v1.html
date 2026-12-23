@@ -1,0 +1,1040 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Air Hockey Arcade v1 Working</title>
+  <style>
+    :root {
+      --bg: #0b0d14;
+      --panel: rgba(255,255,255,0.08);
+      --panel-strong: rgba(255,255,255,0.12);
+      --text: #eef2ff;
+      --muted: rgba(238,242,255,0.72);
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      height: 100%;
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    body {
+      display: grid;
+      place-items: center;
+      padding: 16px;
+    }
+    .app {
+      width: min(1080px, 96vw);
+      display: grid;
+      gap: 12px;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .scoreboard, .controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .scorebox, .pill {
+      padding: 10px 14px;
+      border-radius: 12px;
+      background: var(--panel);
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+    .scorebox strong { font-size: 18px; }
+    button, select {
+      appearance: none;
+      border: 0;
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-weight: 800;
+      color: var(--text);
+      background: var(--panel-strong);
+      cursor: pointer;
+    }
+    .stage { width: 100%; }
+    canvas {
+      width: 100%;
+      aspect-ratio: 720 / 440;
+      display: block;
+      border-radius: 20px;
+      touch-action: none;
+      box-shadow: 0 20px 64px rgba(0,0,0,0.5);
+      background: radial-gradient(1200px 600px at 50% 50%, #111832 0%, #0f1220 55%, #0c0f1a 100%);
+    }
+    .help {
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .kbd {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 8px;
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.14);
+      font-weight: 800;
+    }
+    @media (max-width: 760px) {
+      .topbar { justify-content: center; }
+      .scoreboard, .controls { width: 100%; justify-content: center; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <div class="scoreboard">
+        <div class="scorebox">CPU: <strong id="cpuScore">0</strong></div>
+        <div class="scorebox">TU: <strong id="meScore">0</strong></div>
+        <div class="pill">★ <span id="stars">0</span></div>
+        <div class="pill">🏅 <span id="medals">0</span></div>
+      </div>
+      <div class="controls">
+        <select id="arenaSelect" aria-label="Alege arena">
+          <option value="neon">Arena: Neon</option>
+          <option value="ice">Arena: Ice</option>
+          <option value="lava">Arena: Lava</option>
+        </select>
+        <select id="variantSelect" aria-label="Alege categoria de joc">
+          <option value="classic">Categorie: Classic</option>
+          <option value="portal">Categorie: Portal</option>
+          <option value="portal-chaos">Categorie: Portal Chaos</option>
+        </select>
+        <button id="modeBtn" type="button">MODE: CAREER</button>
+        <button id="difficultyBtn" type="button">AI: EASY</button>
+        <button id="shopBtn" type="button">SHOP: OFF</button>
+        <button id="menuBtn" type="button">MENU</button>
+        <button id="resetBtn" type="button">RESET</button>
+      </div>
+    </header>
+    <section class="stage">
+      <canvas id="game" aria-label="Air Hockey Arcade"></canvas>
+    </section>
+    <div class="help">
+      Mouse / touch = control maletă · <span class="kbd">R</span> reset puc · <span class="kbd">Space</span> reset meci ·
+      <span class="kbd">S</span> shop · <span class="kbd">↑ ↓</span> select · <span class="kbd">Enter</span> buy ·
+      <span class="kbd">Shift</span> dash · <span class="kbd">Q</span> curve · <span class="kbd">E</span> shield ·
+      <span class="kbd">M</span> menu
+    </div>
+  </main>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const CONFIG = {
+        board: { width: 720, height: 440, wall: 18, goalWidth: 150, faceoffMs: 450, firstTo: 7 },
+        match: { durationMs: 90000, finalCountdownMs: 10000, overtimeLabel: 'OVERTIME' },
+        arenas: {
+          neon: { name: 'Neon Arena', wall: 'rgba(51,255,242,0.92)', glow: 'rgba(51,255,242,0.24)', gradient: ['#111832', '#0f1220', '#0c0f1a'], frictionMul: 1, puckGlow: 'rgba(231,214,255,0.55)' },
+          ice: { name: 'Ice Rink', wall: 'rgba(180,220,255,0.92)', glow: 'rgba(180,220,255,0.24)', gradient: ['#15233e', '#132137', '#0f192d'], frictionMul: 0.985, puckGlow: 'rgba(180,220,255,0.58)' },
+          lava: { name: 'Lava Arena', wall: 'rgba(255,120,80,0.92)', glow: 'rgba(255,120,80,0.24)', gradient: ['#341214', '#241012', '#17090a'], frictionMul: 1.02, puckGlow: 'rgba(255,150,90,0.56)' }
+        },
+        opponents: [
+          { name: 'Rookie Bot', style: 'balanced', color: '#ffd500' },
+          { name: 'Speed Bot', style: 'fast', color: '#ff9f1a' },
+          { name: 'Trickster Bot', style: 'tricky', color: '#ff4df0' },
+          { name: 'Guardian Bot', style: 'defense', color: '#7aff7a' }
+        ],
+        boss: { everyRounds: 3, name: 'BOSS AI', color: '#ff3b3b', speedMultiplier: 1.35, accelMultiplier: 1.35, predictBonus: 0.1, powerMultiplier: 1.35 },
+        puck: { radius: 12, mass: 8, restitution: 0.985, friction: 0.992, maxSpeed: 28 },
+        mallet: { radius: 22, mass: 40, restitution: 0.9, maxSpeed: 20, followActive: 0.24, followIdle: 0.12 },
+        power: { accelThreshold: 320, buildRate: 1.8, decayRate: 1.2, boost: 10.5, spinBonus: 0.6, max: 1.0, minTrigger: 0.35 },
+        spin: { strength: 0.02, max: 3.4, magnus: 0.03, decay: 0.985 },
+        abilities: { dash: { cooldownMs: 2200, strength: 18 }, shield: { cooldownMs: 6500, durationMs: 2200 }, curve: { cooldownMs: 3500, extraSpin: 2.2 } },
+        ai: { easy: { maxSpeed: 7.2, accel: 0.22, predict: 0.18 }, hard: { maxSpeed: 10.6, accel: 0.34, predict: 0.35 }, homeY: 80, dashCooldownMs: 1250, dashStrength: 12.5, dashAlignThreshold: 34, tournamentBoostPerRound: 0.04 },
+        powerups: { enabled: true, respawnMs: 14000, lifeMs: 9000, radius: 14, types: ['DOUBLE_GOAL', 'SLOW_TIME', 'MEGA_SHOT'], slowTimeFactor: 0.72, slowTimeDurationMs: 4000, megaShotDurationMs: 7000, doubleGoalDurationMs: 7000 },
+        portals: { enabled: true, radius: 18, cooldownMs: 550, exitBoost: 1.06, spinCarry: 0.95, minPairDistance: 220, chaosRespawnMs: 8000 },
+        storageKey: 'air-hockey-arcade-v1-working'
+      };
+
+      const UPGRADE_DEFS = [
+        { id: 'MAX_POWER', name: 'Max Power +', desc: 'Mai multă energie stocată.', baseCost: 2, maxLevel: 5, apply(runtime, level) { runtime.power.max = 1 + 0.15 * level; } },
+        { id: 'POWER_BOOST', name: 'Power Boost +', desc: 'Lovești pucul mai tare.', baseCost: 2, maxLevel: 5, apply(runtime, level) { runtime.power.boost = 10.5 + 1.2 * level; } },
+        { id: 'PUCK_MAXSPEED', name: 'Puck MaxSpeed +', desc: 'Pucul accelerează mai mult.', baseCost: 3, maxLevel: 4, apply(runtime, level) { runtime.puck.maxSpeed = 28 + 2 * level; } },
+        { id: 'CONTROL_SPEED', name: 'Mallet Speed +', desc: 'Control mai rapid.', baseCost: 2, maxLevel: 5, apply(runtime, level) { runtime.mallet.maxSpeed = 20 + 1.2 * level; } }
+      ];
+
+      const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+      const rand = (min, max) => min + Math.random() * (max - min);
+      const pick = arr => arr[(Math.random() * arr.length) | 0];
+      const dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
+
+      class Body {
+        constructor(x, y, radius, mass, color) {
+          this.x = x; this.y = y; this.vx = 0; this.vy = 0; this.radius = radius; this.mass = mass; this.color = color;
+          this.power = 0; this.spin = 0; this.prevVx = 0; this.prevVy = 0; this.dashCooldownUntil = 0;
+        }
+        get speed() { return Math.hypot(this.vx, this.vy); }
+      }
+
+      class Game {
+        constructor() {
+          this.canvas = document.getElementById('game');
+          this.ctx = this.canvas.getContext('2d');
+          this.ui = {
+            cpuScore: document.getElementById('cpuScore'),
+            meScore: document.getElementById('meScore'),
+            stars: document.getElementById('stars'),
+            medals: document.getElementById('medals'),
+            arenaSelect: document.getElementById('arenaSelect'),
+            variantSelect: document.getElementById('variantSelect'),
+            modeBtn: document.getElementById('modeBtn'),
+            difficultyBtn: document.getElementById('difficultyBtn'),
+            shopBtn: document.getElementById('shopBtn'),
+            menuBtn: document.getElementById('menuBtn'),
+            resetBtn: document.getElementById('resetBtn')
+          };
+
+          this.goalX1 = (CONFIG.board.width - CONFIG.board.goalWidth) / 2;
+          this.goalX2 = this.goalX1 + CONFIG.board.goalWidth;
+          this.audioCtx = null;
+          this.lastTime = performance.now();
+          this.pointer = { active: false, x: CONFIG.board.width / 2, y: CONFIG.board.height - 80 };
+          this.powerup = null;
+          this.portals = [];
+          this.nextPortalShuffleAt = 0;
+          this.nextPowerupAt = performance.now() + 3000;
+
+          this.runtime = this.createRuntime();
+          this.state = this.createState();
+          this.entities = this.createEntities();
+
+          this.bindEvents();
+          this.restore();
+          this.applyUpgrades();
+          this.resize();
+          this.openMenu();
+          requestAnimationFrame(this.loop.bind(this));
+        }
+
+        createRuntime() {
+          return {
+            puck: { ...CONFIG.puck },
+            mallet: { ...CONFIG.mallet },
+            power: { ...CONFIG.power },
+            spin: { ...CONFIG.spin },
+            ai: { easy: { ...CONFIG.ai.easy }, hard: { ...CONFIG.ai.hard } }
+          };
+        }
+
+        createState() {
+          return {
+            meScore: 0, cpuScore: 0, stars: 0, medals: 0,
+            round: 1, wins: 0, losses: 0, streak: 0,
+            hardAI: false, mode: 'career', arena: 'neon', variant: 'classic',
+            menuOpen: true, shopOpen: false, shopSelected: 0,
+            announcer: { text: 'AIR HOCKEY ARCADE', time: 999 },
+            combo: 1, comboFlash: 0, lastGoalAt: 0, lastAnyGoalAt: 0,
+            gameOver: false, pausedUntil: 0, matchTimeLeftMs: CONFIG.match.durationMs, inOvertime: false,
+            currentOpponentIndex: 0,
+            effects: { slowTimeUntil: 0, megaShotUntil: 0, doubleGoalUntil: 0, shieldUntil: 0, curveUntil: 0 },
+            cooldowns: { dashUntil: 0, shieldUntil: 0, curveUntil: 0 },
+            upgrades: Object.fromEntries(UPGRADE_DEFS.map(u => [u.id, 0]))
+          };
+        }
+
+        createEntities() {
+          return {
+            puck: new Body(CONFIG.board.width / 2, CONFIG.board.height / 2 + 60, CONFIG.puck.radius, CONFIG.puck.mass, '#eadcff'),
+            me: new Body(CONFIG.board.width / 2, CONFIG.board.height - 70, CONFIG.mallet.radius, CONFIG.mallet.mass, '#2b66ff'),
+            cpu: new Body(CONFIG.board.width / 2, 70, CONFIG.mallet.radius, CONFIG.mallet.mass, CONFIG.opponents[0].color)
+          };
+        }
+
+        bindEvents() {
+          window.addEventListener('resize', () => this.resize(), { passive: true });
+          const setPointer = e => {
+            const rect = this.canvas.getBoundingClientRect();
+            this.pointer.x = (e.clientX - rect.left) * (CONFIG.board.width / rect.width);
+            this.pointer.y = (e.clientY - rect.top) * (CONFIG.board.height / rect.height);
+          };
+          const stopPointer = () => { this.pointer.active = false; };
+          this.canvas.addEventListener('pointerdown', e => {
+            this.pointer.active = true;
+            this.canvas.setPointerCapture(e.pointerId);
+            setPointer(e);
+            this.ensureAudio();
+            if (this.state.menuOpen) this.startMatch();
+          });
+          this.canvas.addEventListener('pointermove', e => { if (this.pointer.active) setPointer(e); });
+          this.canvas.addEventListener('pointerup', stopPointer);
+          this.canvas.addEventListener('pointercancel', stopPointer);
+          this.canvas.addEventListener('lostpointercapture', stopPointer);
+
+          this.ui.arenaSelect.addEventListener('change', () => { this.state.arena = this.ui.arenaSelect.value; this.applyArenaStyle(); this.save(); this.syncUI(); });
+          this.ui.variantSelect.addEventListener('change', () => { this.state.variant = this.ui.variantSelect.value; this.openMenu(); this.save(); this.syncUI(); });
+          this.ui.modeBtn.addEventListener('click', () => { this.state.mode = this.state.mode === 'career' ? 'league' : 'career'; this.openMenu(); this.save(); this.syncUI(); });
+          this.ui.difficultyBtn.addEventListener('click', () => { this.state.hardAI = !this.state.hardAI; this.save(); this.syncUI(); });
+          this.ui.shopBtn.addEventListener('click', () => { this.state.shopOpen = !this.state.shopOpen; this.syncUI(); });
+          this.ui.menuBtn.addEventListener('click', () => this.openMenu());
+          this.ui.resetBtn.addEventListener('click', () => this.startMatch());
+
+          document.addEventListener('keydown', e => {
+            if (['Space','ArrowUp','ArrowDown','Enter','KeyQ','KeyE','ShiftLeft','ShiftRight'].includes(e.code) || ['r','R','s','S','m','M'].includes(e.key)) e.preventDefault();
+            if (e.key === 'm' || e.key === 'M') return this.openMenu();
+            if (e.key === 's' || e.key === 'S') { this.state.shopOpen = !this.state.shopOpen; this.syncUI(); return; }
+            if (this.state.menuOpen) { if (e.code === 'Space' || e.key === 'Enter') this.startMatch(); return; }
+            if (!this.state.shopOpen) {
+              if (e.code === 'Space') this.startMatch();
+              if (e.key === 'r' || e.key === 'R') this.faceoff(true);
+              if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.useDash();
+              if (e.code === 'KeyQ') this.useCurve();
+              if (e.code === 'KeyE') this.useShield();
+              return;
+            }
+            if (e.key === 'ArrowDown') this.state.shopSelected = (this.state.shopSelected + 1) % UPGRADE_DEFS.length;
+            if (e.key === 'ArrowUp') this.state.shopSelected = (this.state.shopSelected - 1 + UPGRADE_DEFS.length) % UPGRADE_DEFS.length;
+            if (e.key === 'Enter') this.buySelectedUpgrade();
+          });
+        }
+
+        ensureAudio() {
+          if (!this.audioCtx) this.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          this.audioCtx.resume?.();
+        }
+
+        beep({ freq = 440, dur = 0.05, type = 'sine', gain = 0.04, detune = 0 }) {
+          if (!this.audioCtx) return;
+          const t0 = this.audioCtx.currentTime;
+          const osc = this.audioCtx.createOscillator();
+          const amp = this.audioCtx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, t0);
+          osc.detune.setValueAtTime(detune, t0);
+          amp.gain.setValueAtTime(gain, t0);
+          amp.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+          osc.connect(amp).connect(this.audioCtx.destination);
+          osc.start(t0);
+          osc.stop(t0 + dur);
+        }
+
+        save() {
+          localStorage.setItem(CONFIG.storageKey, JSON.stringify({
+            stars: this.state.stars, medals: this.state.medals, round: this.state.round,
+            wins: this.state.wins, losses: this.state.losses, streak: this.state.streak,
+            hardAI: this.state.hardAI, arena: this.state.arena, mode: this.state.mode,
+            upgrades: this.state.upgrades,
+            variant: this.state.variant
+          }));
+        }
+
+        restore() {
+          try {
+            const raw = localStorage.getItem(CONFIG.storageKey);
+            if (!raw) return;
+            const save = JSON.parse(raw);
+            this.state.stars = save.stars ?? this.state.stars;
+            this.state.medals = save.medals ?? this.state.medals;
+            this.state.round = save.round ?? this.state.round;
+            this.state.wins = save.wins ?? this.state.wins;
+            this.state.losses = save.losses ?? this.state.losses;
+            this.state.streak = save.streak ?? this.state.streak;
+            this.state.hardAI = save.hardAI ?? this.state.hardAI;
+            this.state.arena = save.arena ?? this.state.arena;
+            this.state.mode = save.mode ?? this.state.mode;
+            this.state.variant = save.variant ?? this.state.variant;
+            if (save.upgrades) this.state.upgrades = { ...this.state.upgrades, ...save.upgrades };
+          } catch {}
+        }
+
+        resize() {
+          const cssWidth = this.canvas.parentElement.clientWidth;
+          const cssHeight = cssWidth * (CONFIG.board.height / CONFIG.board.width);
+          const dpr = clamp(window.devicePixelRatio || 1, 1, 3);
+          this.canvas.style.width = cssWidth + 'px';
+          this.canvas.style.height = cssHeight + 'px';
+          this.canvas.width = Math.round(cssWidth * dpr);
+          this.canvas.height = Math.round(cssHeight * dpr);
+          this.ctx.setTransform(1, 0, 0, 1, 0, 0);
+          this.ctx.scale(this.canvas.width / CONFIG.board.width, this.canvas.height / CONFIG.board.height);
+          this.applyArenaStyle();
+          this.syncUI();
+        }
+
+        applyArenaStyle() {
+          const a = CONFIG.arenas[this.state.arena];
+          this.canvas.style.background = `radial-gradient(1200px 600px at 50% 50%, ${a.gradient[0]} 0%, ${a.gradient[1]} 55%, ${a.gradient[2]} 100%)`;
+          this.canvas.style.boxShadow = `0 20px 64px rgba(0,0,0,0.5), 0 0 36px ${a.glow}`;
+        }
+
+        applyUpgrades() {
+          const hard = this.state.hardAI;
+          this.runtime = this.createRuntime();
+          for (const def of UPGRADE_DEFS) {
+            const level = this.state.upgrades[def.id];
+            if (level > 0) def.apply(this.runtime, level);
+          }
+          this.state.hardAI = hard;
+        }
+
+        syncUI() {
+          this.ui.cpuScore.textContent = String(this.state.cpuScore);
+          this.ui.meScore.textContent = String(this.state.meScore);
+          this.ui.stars.textContent = String(this.state.stars);
+          this.ui.medals.textContent = String(this.state.medals);
+          this.ui.arenaSelect.value = this.state.arena;
+          this.ui.variantSelect.value = this.state.variant;
+          this.ui.modeBtn.textContent = `MODE: ${this.state.mode.toUpperCase()}`;
+          this.ui.difficultyBtn.textContent = `AI: ${this.state.hardAI ? 'HARD' : 'EASY'}`;
+          this.ui.shopBtn.textContent = `SHOP: ${this.state.shopOpen ? 'ON' : 'OFF'}`;
+        }
+
+        openMenu() {
+          this.state.menuOpen = true;
+          this.state.shopOpen = false;
+          this.state.announcer = { text: `${this.state.mode === 'career' ? 'CAREER MODE READY' : 'LEAGUE MODE READY'} · ${this.state.variant.toUpperCase()}`, time: 999 };
+          this.syncUI();
+        }
+
+        isBossRound() {
+          return this.state.round % CONFIG.boss.everyRounds === 0;
+        }
+
+        startMatch() {
+          this.state.menuOpen = false;
+          this.state.shopOpen = false;
+          this.state.meScore = 0;
+          this.state.cpuScore = 0;
+          this.state.combo = 1;
+          this.state.comboFlash = 0;
+          this.state.lastGoalAt = 0;
+          this.state.lastAnyGoalAt = 0;
+          this.state.gameOver = false;
+          this.state.matchTimeLeftMs = CONFIG.match.durationMs;
+          this.state.inOvertime = false;
+          this.state.effects = { slowTimeUntil: 0, megaShotUntil: 0, doubleGoalUntil: 0, shieldUntil: 0, curveUntil: 0 };
+          this.state.cooldowns = { dashUntil: 0, shieldUntil: 0, curveUntil: 0 };
+          this.powerup = null;
+          this.portals = [];
+          this.nextPowerupAt = performance.now() + 3000;
+          this.nextPortalShuffleAt = 0;
+          if (this.state.variant === 'portal' || this.state.variant === 'portal-chaos') {
+            this.spawnPortals();
+            if (this.state.variant === 'portal-chaos') this.nextPortalShuffleAt = performance.now() + CONFIG.portals.chaosRespawnMs;
+          }
+          this.entities.me.x = CONFIG.board.width / 2;
+          this.entities.me.y = CONFIG.board.height - 70;
+          this.entities.me.vx = 0; this.entities.me.vy = 0; this.entities.me.power = 0;
+          this.entities.cpu.x = CONFIG.board.width / 2;
+          this.entities.cpu.y = 70;
+          this.entities.cpu.vx = 0; this.entities.cpu.vy = 0; this.entities.cpu.power = 0;
+          const opponent = CONFIG.opponents[this.state.currentOpponentIndex % CONFIG.opponents.length];
+          this.entities.cpu.color = this.isBossRound() ? CONFIG.boss.color : opponent.color;
+          this.state.announcer = { text: `${this.isBossRound() ? CONFIG.boss.name : opponent.name} · ${this.state.variant.toUpperCase()}`, time: 2.0 };
+          this.faceoff(true);
+          this.syncUI();
+        }
+
+        faceoff(toPlayer) {
+          const puck = this.entities.puck;
+          puck.x = CONFIG.board.width / 2;
+          puck.y = toPlayer ? CONFIG.board.height / 2 + 60 : CONFIG.board.height / 2 - 60;
+          puck.vx = 0; puck.vy = 0; puck.spin = 0;
+          this.state.pausedUntil = performance.now() + CONFIG.board.faceoffMs;
+        }
+
+        capSpeed(body, maxSpeed) {
+          const speed = body.speed;
+          if (speed > maxSpeed) {
+            const k = maxSpeed / speed;
+            body.vx *= k; body.vy *= k;
+          }
+        }
+
+        playerZone() {
+          const r = CONFIG.mallet.radius;
+          return { minX: CONFIG.board.wall + r, maxX: CONFIG.board.width - CONFIG.board.wall - r, minY: CONFIG.board.height / 2 + 12, maxY: CONFIG.board.height - CONFIG.board.wall - r };
+        }
+
+        cpuZone() {
+          const r = CONFIG.mallet.radius;
+          return { minX: CONFIG.board.wall + r, maxX: CONFIG.board.width - CONFIG.board.wall - r, minY: CONFIG.board.wall + r, maxY: CONFIG.board.height / 2 - 12 };
+        }
+
+        keepInZone(body, zone) {
+          body.x = clamp(body.x, zone.minX, zone.maxX);
+          body.y = clamp(body.y, zone.minY, zone.maxY);
+        }
+
+        useDash() {
+          const now = performance.now();
+          if (now < this.state.cooldowns.dashUntil || this.state.menuOpen || this.state.shopOpen) return;
+          const me = this.entities.me;
+          const dx = this.pointer.x - me.x;
+          const dy = this.pointer.y - me.y;
+          const len = Math.hypot(dx, dy) || 1;
+          me.vx += (dx / len) * CONFIG.abilities.dash.strength;
+          me.vy += (dy / len) * CONFIG.abilities.dash.strength;
+          this.state.cooldowns.dashUntil = now + CONFIG.abilities.dash.cooldownMs;
+          this.beep({ freq: 320, dur: 0.04, type: 'sawtooth', gain: 0.05 });
+        }
+
+        useShield() {
+          const now = performance.now();
+          if (now < this.state.cooldowns.shieldUntil || this.state.menuOpen || this.state.shopOpen) return;
+          this.state.effects.shieldUntil = now + CONFIG.abilities.shield.durationMs;
+          this.state.cooldowns.shieldUntil = now + CONFIG.abilities.shield.cooldownMs;
+          this.beep({ freq: 460, dur: 0.08, type: 'sine', gain: 0.045 });
+        }
+
+        useCurve() {
+          const now = performance.now();
+          if (now < this.state.cooldowns.curveUntil || this.state.menuOpen || this.state.shopOpen) return;
+          this.state.effects.curveUntil = now + 1200;
+          this.state.cooldowns.curveUntil = now + CONFIG.abilities.curve.cooldownMs;
+          this.beep({ freq: 410, dur: 0.05, type: 'triangle', gain: 0.04 });
+        }
+
+        spawnPortals() {
+          if ((this.state.variant !== 'portal' && this.state.variant !== 'portal-chaos') || !CONFIG.portals.enabled) {
+            this.portals = [];
+            return;
+          }
+          let a = null;
+          let b = null;
+          let tries = 0;
+          while (!a && tries < 300) {
+            tries++;
+            const x = rand(90, CONFIG.board.width - 90);
+            const y = rand(90, CONFIG.board.height - 90);
+            if (x > this.goalX1 - 40 && x < this.goalX2 + 40 && (y < 120 || y > CONFIG.board.height - 120)) continue;
+            a = { x, y, radius: CONFIG.portals.radius, pair: null, index: 0 };
+          }
+          while (!b && tries < 600) {
+            tries++;
+            const x = rand(90, CONFIG.board.width - 90);
+            const y = rand(90, CONFIG.board.height - 90);
+            if (!a) continue;
+            if (dist(x, y, a.x, a.y) < CONFIG.portals.minPairDistance) continue;
+            if (x > this.goalX1 - 40 && x < this.goalX2 + 40 && (y < 120 || y > CONFIG.board.height - 120)) continue;
+            b = { x, y, radius: CONFIG.portals.radius, pair: null, index: 1 };
+          }
+          if (a && b) {
+            a.pair = b;
+            b.pair = a;
+            this.portals = [a, b];
+          }
+        }
+
+        tryPortalTeleport() {
+          if ((this.state.variant !== 'portal' && this.state.variant !== 'portal-chaos') || !this.portals.length) return;
+          const puck = this.entities.puck;
+          const now = performance.now();
+          if (puck.portalCooldownUntil && now < puck.portalCooldownUntil) return;
+          for (const portal of this.portals) {
+            if (dist(puck.x, puck.y, portal.x, portal.y) < puck.radius + portal.radius - 2) {
+              const sibling = portal.pair;
+              if (!sibling) return;
+              const speed = Math.hypot(puck.vx, puck.vy) || 10;
+              const angle = Math.atan2(puck.vy, puck.vx) + rand(-0.08, 0.08);
+              const newSpeed = Math.min(this.runtime.puck.maxSpeed, speed * CONFIG.portals.exitBoost);
+              puck.vx = Math.cos(angle) * newSpeed;
+              puck.vy = Math.sin(angle) * newSpeed;
+              puck.spin *= CONFIG.portals.spinCarry;
+              const unit = Math.hypot(puck.vx, puck.vy) || 1;
+              const push = puck.radius + sibling.radius + 4;
+              puck.x = sibling.x + (puck.vx / unit) * push;
+              puck.y = sibling.y + (puck.vy / unit) * push;
+              puck.portalCooldownUntil = now + CONFIG.portals.cooldownMs;
+              this.beep({ freq: 540, dur: 0.06, type: 'sine', gain: 0.05 });
+              setTimeout(() => this.beep({ freq: 720, dur: 0.05, type: 'sine', gain: 0.04 }), 35);
+              return;
+            }
+          }
+        }
+
+        buySelectedUpgrade() {
+          const def = UPGRADE_DEFS[this.state.shopSelected];
+          const current = this.state.upgrades[def.id];
+          if (current >= def.maxLevel) return;
+          const cost = def.baseCost + current;
+          if (this.state.stars < cost) return;
+          this.state.stars -= cost;
+          this.state.upgrades[def.id] += 1;
+          this.applyUpgrades();
+          this.save();
+          this.syncUI();
+          this.beep({ freq: 520, dur: 0.06, type: 'sine', gain: 0.05 });
+        }
+
+        updatePower(body, dt) {
+          const dvx = body.vx - body.prevVx;
+          const dvy = body.vy - body.prevVy;
+          const accel = Math.hypot(dvx, dvy) / Math.max(0.0001, dt);
+          if (accel > this.runtime.power.accelThreshold) {
+            const extra = (accel - this.runtime.power.accelThreshold) / this.runtime.power.accelThreshold;
+            body.power += this.runtime.power.buildRate * extra * dt;
+          } else {
+            body.power -= this.runtime.power.decayRate * dt;
+          }
+          body.power = clamp(body.power, 0, this.runtime.power.max);
+          body.prevVx = body.vx; body.prevVy = body.vy;
+        }
+
+        updatePlayer(dt) {
+          const me = this.entities.me;
+          const dx = this.pointer.x - me.x;
+          const dy = this.pointer.y - me.y;
+          const follow = this.pointer.active ? this.runtime.mallet.followActive : this.runtime.mallet.followIdle;
+          me.vx = dx * follow * 60 * dt;
+          me.vy = dy * follow * 60 * dt;
+          this.capSpeed(me, this.runtime.mallet.maxSpeed);
+          me.x += me.vx * 60 * dt;
+          me.y += me.vy * 60 * dt;
+          this.keepInZone(me, this.playerZone());
+        }
+
+        updateCPU(dt, now) {
+          const cpu = this.entities.cpu;
+          const puck = this.entities.puck;
+          const zone = this.cpuZone();
+          const base = this.state.hardAI ? this.runtime.ai.hard : this.runtime.ai.easy;
+          const opponent = CONFIG.opponents[this.state.currentOpponentIndex % CONFIG.opponents.length];
+          const boost = 1 + (this.state.round - 1) * CONFIG.ai.tournamentBoostPerRound;
+          const boss = this.isBossRound();
+          let maxSpeed = base.maxSpeed * boost;
+          let accel = base.accel * boost;
+          let predict = base.predict;
+          if (opponent.style === 'fast') { maxSpeed *= 1.18; accel *= 1.16; }
+          if (opponent.style === 'tricky') predict += 0.08;
+          if (opponent.style === 'defense') predict += 0.05;
+          if (boss) { maxSpeed *= CONFIG.boss.speedMultiplier; accel *= CONFIG.boss.accelMultiplier; predict += CONFIG.boss.predictBonus; }
+          const tx = clamp(puck.x + puck.vx * (predict * 10), zone.minX, zone.maxX);
+          const ty = clamp(puck.y < CONFIG.board.height / 2 ? puck.y - 18 : CONFIG.ai.homeY, zone.minY, zone.maxY);
+          const dx = tx - cpu.x;
+          const dy = ty - cpu.y;
+          cpu.vx += clamp(dx * 0.03, -accel, accel);
+          cpu.vy += clamp(dy * 0.03, -accel, accel);
+          if (now > cpu.dashCooldownUntil && puck.vy < 0 && puck.y < CONFIG.board.height / 2 + 40 && Math.abs(dx) > CONFIG.ai.dashAlignThreshold) {
+            cpu.vx += Math.sign(dx) * CONFIG.ai.dashStrength * (boss ? 1.1 : 1);
+            cpu.dashCooldownUntil = now + CONFIG.ai.dashCooldownMs;
+          }
+          this.capSpeed(cpu, maxSpeed);
+          cpu.x += cpu.vx * 60 * dt;
+          cpu.y += cpu.vy * 60 * dt;
+          this.keepInZone(cpu, zone);
+          if (boss || this.state.hardAI) cpu.power = Math.min(this.runtime.power.max, cpu.power + 0.15 * dt * (boss ? CONFIG.boss.powerMultiplier : 1));
+        }
+
+        strike(mallet) {
+          const puck = this.entities.puck;
+          const dx = puck.x - mallet.x;
+          const dy = puck.y - mallet.y;
+          const d = Math.hypot(dx, dy);
+          const minD = puck.radius + mallet.radius;
+          if (d === 0 || d >= minD) return { hit: false, power: false };
+          const nx = dx / d;
+          const ny = dy / d;
+          puck.x = mallet.x + nx * minD;
+          puck.y = mallet.y + ny * minD;
+          const rvx = puck.vx - mallet.vx;
+          const rvy = puck.vy - mallet.vy;
+          const normalV = rvx * nx + rvy * ny;
+          const tx = -ny;
+          const ty = nx;
+          const tangentV = rvx * tx + rvy * ty;
+          const j = -(1 + CONFIG.mallet.restitution) * normalV / (1 / puck.mass + 1 / mallet.mass);
+          puck.vx += (j * nx) / puck.mass;
+          puck.vy += (j * ny) / puck.mass;
+          puck.vx += mallet.vx * 0.4;
+          puck.vy += mallet.vy * 0.4;
+          const curveActive = performance.now() < this.state.effects.curveUntil && mallet === this.entities.me;
+          puck.spin += tangentV * CONFIG.spin.strength + (curveActive ? CONFIG.abilities.curve.extraSpin : 0);
+          puck.spin = clamp(puck.spin, -CONFIG.spin.max, CONFIG.spin.max);
+          if (curveActive) this.state.effects.curveUntil = 0;
+          let powered = false;
+          const mega = performance.now() < this.state.effects.megaShotUntil && mallet === this.entities.me;
+          if (mallet.power >= CONFIG.power.minTrigger) {
+            const p = clamp((mallet.power / this.runtime.power.max) + (mega ? 0.45 : 0), 0, 1);
+            puck.vx += nx * (this.runtime.power.boost * p);
+            puck.vy += ny * (this.runtime.power.boost * p);
+            mallet.power *= 0.25;
+            powered = true;
+          }
+          this.capSpeed(puck, this.runtime.puck.maxSpeed + (mega ? 4 : 0));
+          this.beep({ freq: 380 + (powered ? 120 : 0), dur: 0.04, type: 'square', gain: 0.04 });
+          return { hit: true, power: powered };
+        }
+
+        spawnPowerup() {
+          this.powerup = {
+            x: rand(80, CONFIG.board.width - 80),
+            y: rand(110, CONFIG.board.height - 110),
+            radius: CONFIG.powerups.radius,
+            type: pick(CONFIG.powerups.types),
+            expiresAt: performance.now() + CONFIG.powerups.lifeMs
+          };
+        }
+
+        updatePowerup() {
+          const now = performance.now();
+          if (!this.powerup) {
+            if (CONFIG.powerups.enabled && now > this.nextPowerupAt) {
+              this.spawnPowerup();
+              this.nextPowerupAt = now + CONFIG.powerups.respawnMs;
+            }
+            return;
+          }
+          if (now > this.powerup.expiresAt) { this.powerup = null; return; }
+          const puck = this.entities.puck;
+          if (dist(puck.x, puck.y, this.powerup.x, this.powerup.y) < puck.radius + this.powerup.radius) {
+            if (this.powerup.type === 'DOUBLE_GOAL') this.state.effects.doubleGoalUntil = now + CONFIG.powerups.doubleGoalDurationMs;
+            if (this.powerup.type === 'SLOW_TIME') this.state.effects.slowTimeUntil = now + CONFIG.powerups.slowTimeDurationMs;
+            if (this.powerup.type === 'MEGA_SHOT') this.state.effects.megaShotUntil = now + CONFIG.powerups.megaShotDurationMs;
+            this.powerup = null;
+            this.nextPowerupAt = now + CONFIG.powerups.respawnMs;
+            this.beep({ freq: 540, dur: 0.06, type: 'sine', gain: 0.05 });
+          }
+        }
+
+        updatePuck(dt) {
+          const puck = this.entities.puck;
+          const arena = CONFIG.arenas[this.state.arena];
+          const speed = Math.hypot(puck.vx, puck.vy);
+          if (speed > 0.001 && Math.abs(puck.spin) > 0.001) {
+            const px = -puck.vy / speed;
+            const py = puck.vx / speed;
+            const accel = puck.spin * CONFIG.spin.magnus * speed;
+            puck.vx += px * accel * dt * 60;
+            puck.vy += py * accel * dt * 60;
+          }
+          puck.x += puck.vx * 60 * dt;
+          puck.y += puck.vy * 60 * dt;
+          let friction = CONFIG.puck.friction * arena.frictionMul;
+          if (performance.now() < this.state.effects.slowTimeUntil) friction *= CONFIG.powerups.slowTimeFactor;
+          puck.vx *= Math.pow(friction, 60 * dt);
+          puck.vy *= Math.pow(friction, 60 * dt);
+          puck.spin *= Math.pow(CONFIG.spin.decay, 60 * dt);
+          if (Math.abs(puck.spin) < 0.001) puck.spin = 0;
+          this.capSpeed(puck, this.runtime.puck.maxSpeed);
+          this.bouncePuck();
+          this.updatePowerup();
+          this.tryPortalTeleport();
+        }
+
+        bouncePuck() {
+          const puck = this.entities.puck;
+          const r = puck.radius;
+          const minX = CONFIG.board.wall + r;
+          const maxX = CONFIG.board.width - CONFIG.board.wall - r;
+          const minY = CONFIG.board.wall + r;
+          const maxY = CONFIG.board.height - CONFIG.board.wall - r;
+          const inGoal = puck.x > this.goalX1 && puck.x < this.goalX2;
+          if (puck.x < minX) { puck.x = minX; puck.vx = Math.abs(puck.vx) * CONFIG.puck.restitution; this.beep({ freq: 220, dur: 0.03, type: 'triangle', gain: 0.03 }); }
+          if (puck.x > maxX) { puck.x = maxX; puck.vx = -Math.abs(puck.vx) * CONFIG.puck.restitution; this.beep({ freq: 220, dur: 0.03, type: 'triangle', gain: 0.03 }); }
+          if (puck.y < minY && !inGoal) { puck.y = minY; puck.vy = Math.abs(puck.vy) * CONFIG.puck.restitution; this.beep({ freq: 220, dur: 0.03, type: 'triangle', gain: 0.03 }); }
+          if (puck.y > maxY && !inGoal) { puck.y = maxY; puck.vy = -Math.abs(puck.vy) * CONFIG.puck.restitution; this.beep({ freq: 220, dur: 0.03, type: 'triangle', gain: 0.03 }); }
+        }
+
+        updateGoals() {
+          const puck = this.entities.puck;
+          if (!(puck.x > this.goalX1 && puck.x < this.goalX2)) return;
+          const goalValue = performance.now() < this.state.effects.doubleGoalUntil ? 2 : 1;
+          if (puck.y - puck.radius <= CONFIG.board.wall - 2) {
+            this.state.meScore += goalValue;
+            this.onGoal(true);
+          }
+          if (puck.y + puck.radius >= CONFIG.board.height - CONFIG.board.wall + 2) {
+            if (performance.now() < this.state.effects.shieldUntil) {
+              puck.y = CONFIG.board.height - CONFIG.board.wall - puck.radius - 2;
+              puck.vy = -Math.abs(puck.vy) * 1.06;
+              this.beep({ freq: 460, dur: 0.08, type: 'sine', gain: 0.045 });
+              return;
+            }
+            this.state.cpuScore += goalValue;
+            this.onGoal(false);
+          }
+        }
+
+        onGoal(byPlayer) {
+          const now = performance.now();
+          const withinCombo = now - this.state.lastGoalAt <= 8000;
+          if (byPlayer) {
+            this.state.combo = withinCombo ? Math.min(6, this.state.combo + 1) : 1;
+            this.state.comboFlash = 0.9;
+          } else {
+            this.state.combo = 1;
+          }
+          this.state.lastGoalAt = now;
+          this.state.lastAnyGoalAt = now;
+          this.beep({ freq: 660, dur: 0.08, type: 'sine', gain: 0.06 });
+          setTimeout(() => this.beep({ freq: 880, dur: 0.10, type: 'sine', gain: 0.06 }), 60);
+          this.syncUI();
+          if (this.state.inOvertime || this.state.meScore >= CONFIG.board.firstTo || this.state.cpuScore >= CONFIG.board.firstTo) this.finishMatch();
+          else this.faceoff(!byPlayer);
+        }
+
+        finishMatch() {
+          this.state.gameOver = true;
+          if (this.state.meScore > this.state.cpuScore) {
+            this.state.wins += 1;
+            this.state.streak += 1;
+            this.state.stars += 1;
+            if (this.state.streak > 0 && this.state.streak % 3 === 0) this.state.medals += 1;
+            this.state.announcer = { text: 'VICTORY!', time: 2.2 };
+          } else {
+            this.state.losses += 1;
+            this.state.streak = 0;
+            this.state.announcer = { text: 'DEFEAT!', time: 2.2 };
+          }
+          this.state.round += 1;
+          this.state.currentOpponentIndex += 1;
+          this.save();
+          this.syncUI();
+        }
+
+        updateClock(dt) {
+          if (this.state.gameOver || this.state.menuOpen || this.state.shopOpen || performance.now() < this.state.pausedUntil) return;
+          if (this.state.inOvertime) return;
+          this.state.matchTimeLeftMs = Math.max(0, this.state.matchTimeLeftMs - dt * 1000);
+          if (this.state.matchTimeLeftMs === 0) {
+            if (this.state.meScore === this.state.cpuScore) {
+              this.state.inOvertime = true;
+              this.state.announcer = { text: 'OVERTIME!', time: 2.0 };
+              this.faceoff(true);
+            } else {
+              this.finishMatch();
+            }
+          }
+        }
+
+        update(dt) {
+          const now = performance.now();
+          this.state.comboFlash = Math.max(0, this.state.comboFlash - dt);
+          this.state.announcer.time = Math.max(0, this.state.announcer.time - dt);
+          if (this.state.combo > 1 && this.state.lastAnyGoalAt && now - this.state.lastAnyGoalAt > 10000) this.state.combo = 1;
+          if (this.state.menuOpen || this.state.gameOver) { this.updateClock(dt); return; }
+          if (this.state.variant === 'portal-chaos' && !this.state.shopOpen && this.portals.length && performance.now() > this.nextPortalShuffleAt) {
+            this.spawnPortals();
+            this.nextPortalShuffleAt = performance.now() + CONFIG.portals.chaosRespawnMs;
+            this.state.announcer = { text: 'PORTALS SHIFTED!', time: 1.2 };
+            this.beep({ freq: 600, dur: 0.05, type: 'sine', gain: 0.05 });
+          }
+          if (!this.state.shopOpen) this.updatePlayer(dt);
+          this.updateCPU(dt, now);
+          this.updatePower(this.entities.me, dt);
+          this.updatePower(this.entities.cpu, dt);
+          if (now >= this.state.pausedUntil && !this.state.shopOpen) {
+            this.updatePuck(dt);
+            const hitMe = this.strike(this.entities.me);
+            if (!hitMe.hit) this.strike(this.entities.cpu);
+            this.updateGoals();
+          }
+          this.updateClock(dt);
+        }
+
+        drawText(text, x, y, size = 18, alpha = 0.9, align = 'center') {
+          this.ctx.save();
+          this.ctx.globalAlpha = alpha;
+          this.ctx.fillStyle = '#eef2ff';
+          this.ctx.font = `900 ${size}px ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial`;
+          this.ctx.textAlign = align;
+          this.ctx.fillText(text, x, y);
+          this.ctx.restore();
+        }
+
+        drawBoard() {
+          const arena = CONFIG.arenas[this.state.arena];
+          this.ctx.clearRect(0, 0, CONFIG.board.width, CONFIG.board.height);
+          this.ctx.save();
+          this.ctx.lineWidth = CONFIG.board.wall;
+          this.ctx.strokeStyle = arena.wall;
+          this.ctx.shadowColor = arena.glow;
+          this.ctx.shadowBlur = 14;
+          this.ctx.strokeRect(0, 0, CONFIG.board.width, CONFIG.board.height);
+          this.ctx.restore();
+          this.ctx.save();
+          this.ctx.lineWidth = 3;
+          this.ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+          this.ctx.strokeRect(CONFIG.board.wall, CONFIG.board.wall, CONFIG.board.width - CONFIG.board.wall * 2, CONFIG.board.height - CONFIG.board.wall * 2);
+          this.ctx.restore();
+          this.ctx.save();
+          this.ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+          this.ctx.lineWidth = 3;
+          this.ctx.beginPath();
+          this.ctx.moveTo(CONFIG.board.wall, CONFIG.board.height / 2);
+          this.ctx.lineTo(CONFIG.board.width - CONFIG.board.wall, CONFIG.board.height / 2);
+          this.ctx.stroke();
+          this.ctx.restore();
+          this.ctx.save();
+          this.ctx.strokeStyle = 'rgba(247,255,51,0.7)';
+          this.ctx.lineWidth = 6;
+          this.ctx.beginPath(); this.ctx.moveTo(this.goalX1, CONFIG.board.wall); this.ctx.lineTo(this.goalX2, CONFIG.board.wall); this.ctx.stroke();
+          this.ctx.beginPath(); this.ctx.moveTo(this.goalX1, CONFIG.board.height - CONFIG.board.wall); this.ctx.lineTo(this.goalX2, CONFIG.board.height - CONFIG.board.wall); this.ctx.stroke();
+          this.ctx.restore();
+        }
+
+        drawBody(body, shadow = true) {
+          this.ctx.save();
+          if (shadow) {
+            this.ctx.shadowColor = 'rgba(0,0,0,0.35)';
+            this.ctx.shadowBlur = 14;
+            this.ctx.shadowOffsetY = 6;
+          }
+          this.ctx.beginPath();
+          this.ctx.arc(body.x, body.y, body.radius, 0, Math.PI * 2);
+          this.ctx.fillStyle = body.color;
+          this.ctx.fill();
+          this.ctx.lineWidth = 3;
+          this.ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+          this.ctx.stroke();
+          this.ctx.restore();
+        }
+
+        drawPowerup() {
+          if (!this.powerup) return;
+          const label = this.powerup.type === 'DOUBLE_GOAL' ? 'x2' : this.powerup.type === 'SLOW_TIME' ? 'SLOW' : 'MEGA';
+          const color = this.powerup.type === 'DOUBLE_GOAL' ? 'rgba(255,120,120,0.9)' : this.powerup.type === 'SLOW_TIME' ? 'rgba(120,220,255,0.9)' : 'rgba(255,210,120,0.92)';
+          const pulse = 1 + Math.sin(performance.now() / 120) * 0.08;
+          this.ctx.save();
+          this.ctx.shadowColor = color;
+          this.ctx.shadowBlur = 18;
+          this.ctx.fillStyle = 'rgba(255,255,255,0.08)';
+          this.ctx.beginPath();
+          this.ctx.arc(this.powerup.x, this.powerup.y, this.powerup.radius * pulse, 0, Math.PI * 2);
+          this.ctx.fill();
+          this.ctx.lineWidth = 3;
+          this.ctx.strokeStyle = color;
+          this.ctx.stroke();
+          this.ctx.fillStyle = 'rgba(255,255,255,0.95)';
+          this.ctx.font = '900 10px ui-sans-serif, system-ui, -apple-system, Segoe UI';
+          this.ctx.textAlign = 'center';
+          this.ctx.fillText(label, this.powerup.x, this.powerup.y + 3);
+          this.ctx.restore();
+        }
+
+        drawPortals() {
+          if (this.state.variant !== 'portal') return;
+          for (const portal of this.portals) {
+            this.ctx.save();
+            this.ctx.shadowColor = portal.index === 0 ? 'rgba(125,255,255,0.55)' : 'rgba(255,160,255,0.55)';
+            this.ctx.shadowBlur = 14;
+            this.ctx.lineWidth = 4;
+            this.ctx.strokeStyle = portal.index === 0 ? 'rgba(125,255,255,0.75)' : 'rgba(255,160,255,0.75)';
+            this.ctx.beginPath();
+            this.ctx.arc(portal.x, portal.y, portal.radius, 0, Math.PI * 2);
+            this.ctx.stroke();
+            this.ctx.globalAlpha = 0.35;
+            this.ctx.lineWidth = 2;
+            this.ctx.beginPath();
+            this.ctx.arc(portal.x, portal.y, portal.radius - 6, 0.2, Math.PI * 1.6);
+            this.ctx.stroke();
+            this.ctx.restore();
+          }
+        }
+
+        drawShield() {
+          if (performance.now() >= this.state.effects.shieldUntil) return;
+          const me = this.entities.me;
+          this.ctx.save();
+          this.ctx.globalAlpha = 0.55;
+          this.ctx.strokeStyle = 'rgba(120,255,220,0.95)';
+          this.ctx.lineWidth = 4;
+          this.ctx.beginPath();
+          this.ctx.arc(me.x, me.y, me.radius + 11 + Math.sin(performance.now() / 120) * 2, 0, Math.PI * 2);
+          this.ctx.stroke();
+          this.ctx.restore();
+        }
+
+        drawHUD() {
+          const opponent = CONFIG.opponents[this.state.currentOpponentIndex % CONFIG.opponents.length];
+          const opponentName = this.isBossRound() ? CONFIG.boss.name : opponent.name;
+          const secondsLeft = Math.ceil(this.state.matchTimeLeftMs / 1000);
+          const mm = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
+          const ss = String(secondsLeft % 60).padStart(2, '0');
+          const timeText = this.state.inOvertime ? CONFIG.match.overtimeLabel : `${mm}:${ss}`;
+          const fx = [];
+          if (performance.now() < this.state.effects.doubleGoalUntil) fx.push('x2 GOAL');
+          if (performance.now() < this.state.effects.slowTimeUntil) fx.push('SLOW');
+          if (performance.now() < this.state.effects.megaShotUntil) fx.push('MEGA');
+          if (performance.now() < this.state.effects.shieldUntil) fx.push('SHIELD');
+          if (performance.now() < this.state.effects.curveUntil) fx.push('CURVE');
+          this.drawText(`ROUND ${this.state.round} · VS ${opponentName}`, 18, 18, 11, 0.58, 'left');
+          this.drawText(`${this.state.mode.toUpperCase()} · ${CONFIG.arenas[this.state.arena].name}`, 18, 34, 11, 0.58, 'left');
+          this.drawText(`W ${this.state.wins} · L ${this.state.losses} · STREAK ${this.state.streak}`, 18, 50, 11, 0.58, 'left');
+          this.drawText(`CATEGORY: ${this.state.variant.toUpperCase()}`, 18, 66, 11, 0.58, 'left');
+          if (this.state.variant === 'portal-chaos' && this.nextPortalShuffleAt) {
+            const secs = Math.max(0, Math.ceil((this.nextPortalShuffleAt - performance.now()) / 1000));
+            this.drawText(`PORTAL SHIFT IN ${secs}s`, 18, 82, 11, 0.58, 'left');
+          }
+          this.drawText(timeText, CONFIG.board.width / 2, 18, 14, this.state.matchTimeLeftMs <= CONFIG.match.finalCountdownMs ? 0.95 : 0.75);
+          if (fx.length) this.drawText(fx.join(' · '), CONFIG.board.width / 2, 34, 11, 0.72);
+          const dashCd = Math.max(0, this.state.cooldowns.dashUntil - performance.now());
+          const shieldCd = Math.max(0, this.state.cooldowns.shieldUntil - performance.now());
+          const curveCd = Math.max(0, this.state.cooldowns.curveUntil - performance.now());
+          this.drawText(`Shift Dash ${dashCd ? Math.ceil(dashCd / 1000) + 's' : 'READY'} · E Shield ${shieldCd ? Math.ceil(shieldCd / 1000) + 's' : 'READY'} · Q Curve ${curveCd ? Math.ceil(curveCd / 1000) + 's' : 'READY'}`, CONFIG.board.width / 2, CONFIG.board.height - 32, 11, 0.52);
+          this.drawText(this.state.shopOpen ? 'SHOP: ↑↓ select, Enter buy, S close' : 'Press S for SHOP · M for MENU', CONFIG.board.width - 18, 18, 11, 0.58, 'right');
+          if (this.state.comboFlash > 0 && this.state.combo > 1) this.drawText(`COMBO x${this.state.combo}!`, CONFIG.board.width / 2, CONFIG.board.height / 2 + 4, 26, this.state.comboFlash * 0.55);
+          if (this.state.announcer.time > 0.01) this.drawText(this.state.announcer.text, CONFIG.board.width / 2, CONFIG.board.height / 2 - 30, 22, 0.88);
+        }
+
+        drawMenu() {
+          if (!this.state.menuOpen) return;
+          this.ctx.save();
+          this.ctx.fillStyle = 'rgba(0,0,0,0.60)';
+          this.ctx.fillRect(0, 0, CONFIG.board.width, CONFIG.board.height);
+          this.ctx.restore();
+          this.drawText('AIR HOCKEY ARCADE v1', CONFIG.board.width / 2, CONFIG.board.height / 2 - 54, 28, 0.95);
+          this.drawText(`Categorie: ${this.state.variant.toUpperCase()}`, CONFIG.board.width / 2, CONFIG.board.height / 2 - 34, 14, 0.78);
+          if (this.state.variant === 'portal-chaos') {
+            this.drawText('Portalele se mută periodic', CONFIG.board.width / 2, CONFIG.board.height / 2 - 14, 13, 0.7);
+          }
+          this.drawText(this.state.mode === 'career' ? 'Career mode: boss rounds + progression' : 'League mode: season style grind', CONFIG.board.width / 2, CONFIG.board.height / 2 - 18, 14, 0.78);
+          this.drawText(`Arena curentă: ${CONFIG.arenas[this.state.arena].name}`, CONFIG.board.width / 2, CONFIG.board.height / 2 + 8, 14, 0.72);
+          this.drawText('Click sau Space pentru start', CONFIG.board.width / 2, CONFIG.board.height / 2 + 36, 16, 0.86);
+        }
+
+        drawGameOver() {
+          if (!this.state.gameOver) return;
+          this.ctx.save();
+          this.ctx.fillStyle = 'rgba(0,0,0,0.55)';
+          this.ctx.fillRect(0, 0, CONFIG.board.width, CONFIG.board.height);
+          this.ctx.restore();
+          const won = this.state.meScore > this.state.cpuScore;
+          this.drawText(won ? 'AI BĂTUTĂ! 🏆' : 'AI CÂȘTIGĂ 😵', CONFIG.board.width / 2, CONFIG.board.height / 2 - 24, 28, 0.95);
+          this.drawText(`Scor final: ${this.state.cpuScore} - ${this.state.meScore}`, CONFIG.board.width / 2, CONFIG.board.height / 2 + 8, 18, 0.85);
+          this.drawText(`★ Stars: ${this.state.stars} · 🏅 ${this.state.medals} · Apasă SPACE / RESET`, CONFIG.board.width / 2, CONFIG.board.height / 2 + 34, 14, 0.75);
+        }
+
+        render() {
+          this.drawBoard();
+          this.drawPowerup();
+          this.drawPortals();
+          this.drawBody(this.entities.cpu, true);
+          this.drawBody(this.entities.me, true);
+          this.drawShield();
+          this.ctx.save();
+          this.ctx.shadowColor = CONFIG.arenas[this.state.arena].puckGlow;
+          this.ctx.shadowBlur = 18;
+          this.drawBody(this.entities.puck, false);
+          this.ctx.restore();
+          this.drawHUD();
+          this.drawMenu();
+          this.drawGameOver();
+        }
+
+        loop(now) {
+          const dt = clamp((now - this.lastTime) / 1000, 0, 0.02);
+          this.lastTime = now;
+          this.update(dt);
+          this.render();
+          requestAnimationFrame(this.loop.bind(this));
+        }
+      }
+
+      new Game();
+    })();
+  </script>
+</body>
+</html>
